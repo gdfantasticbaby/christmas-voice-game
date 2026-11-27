@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>聖誕音階冒險</title>
+<style>
+*{box-sizing:border-box}body{margin:0;text-align:center;font-family:system-ui,"Microsoft JhengHei",sans-serif;color:white;background:linear-gradient(#102957,#2372a8,#b7e9ff);min-height:100vh}
+h1{margin:12px 0 4px;text-shadow:0 3px 5px #123}p{margin:6px}
+#wrap{position:relative;width:min(96vw,900px);height:min(66vh,560px);margin:12px auto;border:4px solid white;border-radius:20px;overflow:hidden;box-shadow:0 10px 28px #0018}
+canvas{width:100%;height:100%;display:block}
+#hud{position:absolute;top:10px;left:12px;right:12px;display:flex;justify-content:space-between;color:#123;font-weight:900;font-size:clamp(16px,3vw,22px)}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;background:#08254d99;padding:18px}
+.panel{background:#102f5beF;border:2px solid #fff;border-radius:20px;padding:20px;max-width:440px;width:100%}
+button{border:0;border-radius:99px;padding:13px 24px;font-size:18px;font-weight:800;color:white;background:#19a65a;box-shadow:0 4px #08743a;cursor:pointer;margin:8px}
+#status{font-weight:bold;margin:10px}
+.controls{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:8px}
+.pill{background:#ffffff22;border-radius:14px;padding:9px 13px}
+</style>
+</head>
+<body>
+<h1>🎄 聖誕音階冒險 🎅</h1>
+<p>唱高音讓聖誕老人飛高，唱低音讓他下降！收集星星、避開樹枝障礙。</p>
+<div id="wrap">
+<canvas id="c"></canvas>
+<div id="hud"><span>⭐ 分數：<b id="score">0</b></span><span>🎁 星星：<b id="stars">0</b></span></div>
+<div id="overlay"><div class="panel" id="panel">
+<h2>🎅 聖誕音階冒險</h2><p>🎤 開啟麥克風，發出高低音控制飛行</p><p>🎵 高音＝上升　低音＝下降</p><p>⭐ 收集星星　🎄 躲避障礙</p><button id="start">開始遊戲</button>
+</div></div>
+</div>
+<div id="status">🎤 麥克風尚未啟動</div>
+<div class="controls"><div class="pill">🔊 高音：上升</div><div class="pill">🎶 中音：穩定</div><div class="pill">🔉 低音：下降</div><div class="pill">⭐ 收集星星</div></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),wrap=document.getElementById('wrap');
+let W,H;function resize(){W=cv.width=wrap.clientWidth;H=cv.height=wrap.clientHeight}resize();window.addEventListener('resize',resize);
+let player={x:100,y:250,vy:0},obs=[],starsObj=[],snow=[];
+for(let i=0;i<90;i++)snow.push({x:Math.random()*W,y:Math.random()*H,r:1+Math.random()*3,v:.5+Math.random()*2});
+let running=false,score=0,stars=0,frame=0,pitch=0,level=0,stream,audio,analyser,data,loopId;
+const status=document.getElementById('status'),overlay=document.getElementById('overlay'),panel=document.getElementById('panel');
+function noteName(f){let n=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];let m=Math.round(12*Math.log2(f/440)+69);return n[(m%12+12)%12]+(Math.floor(m/12)-1)}
+function pitchDetect(buf,sr){let rms=Math.sqrt(buf.reduce((a,v)=>a+v*v,0)/buf.length);if(rms<.018)return -1;let crossings=[];for(let i=1;i<buf.length;i++)if(buf[i-1]<=0&&buf[i]>0)crossings.push(i);if(crossings.length<2)return -1;let periods=[];for(let i=1;i<crossings.length;i++)periods.push(crossings[i]-crossings[i-1]);let avg=periods.reduce((a,v)=>a+v,0)/periods.length;return avg?sr/avg:-1}
+async function micStart(){stream=await navigator.mediaDevices.getUserMedia({audio:true});audio=new (window.AudioContext||window.webkitAudioContext)();await audio.resume();analyser=audio.createAnalyser();analyser.fftSize=2048;audio.createMediaStreamSource(stream).connect(analyser);data=new Float32Array(analyser.fftSize);readPitch()}
+function readPitch(){if(!running||!analyser)return;analyser.getFloatTimeDomainData(data);let f=pitchDetect(data,audio.sampleRate);if(f>90&&f<900){pitch=f;level=f>360?2:f<210?0:1;status.textContent=`🎤 ${Math.round(f)} Hz｜${noteName(f)}｜${level===2?'高音↑':level===0?'低音↓':'中音—'}`}else{pitch=0;level=0;status.textContent='🤫 沒有偵測到穩定聲音'}requestAnimationFrame(readPitch)}
+function start(){navigator.mediaDevices.getUserMedia({audio:true}).then(async s=>{stream=s;audio=new (window.AudioContext||window.webkitAudioContext)();await audio.resume();analyser=audio.createAnalyser();analyser.fftSize=2048;audio.createMediaStreamSource(stream).connect(analyser);data=new Float32Array(analyser.fftSize);overlay.style.display='none';running=true;score=stars=frame=0;obs=[];starsObj=[];player.y=H/2;player.vy=0;readPitch();gameLoop()}).catch(()=>{panel.innerHTML='<h2>需要麥克風權限 🎤</h2><p>請允許瀏覽器使用麥克風，並在 HTTPS 網頁或 localhost 開啟。</p><button onclick="location.reload()">再試一次</button>'})}
+document.getElementById('start').onclick=start;
+function santa(){ctx.font='48px serif';ctx.textAlign='center';ctx.fillText('🎅',player.x,player.y+16);if(pitch>0){ctx.font='22px serif';ctx.fillText(level===2?'✨':level===0?'💨':'🎵',player.x-35,player.y)}}
+function draw(){ctx.clearRect(0,0,W,H);let grd=ctx.createLinearGradient(0,0,0,H);grd.addColorStop(0,'#6ac4f7');grd.addColorStop(1,'#eafaff');ctx.fillStyle=grd;ctx.fillRect(0,0,W,H);
+snow.forEach(s=>{ctx.fillStyle='white';ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill();s.y+=s.v;if(s.y>H){s.y=-4;s.x=Math.random()*W}});
+ctx.font='40px serif';ctx.fillText('🏔️',W-90,H-20);ctx.fillText('🎄',40,H-20);
+obs.forEach(o=>{ctx.font='48px serif';ctx.fillText('🎄',o.x,o.top-4);ctx.fillText('🎄',o.x,o.bottom+42);});
+starsObj.forEach(s=>{ctx.font='30px serif';ctx.fillText('⭐',s.x,s.y)});
+santa()}
+function gameLoop(){if(!running)return;frame++;if(level===2)player.vy=-3.4;else if(level===0&&pitch>0)player.vy=3.4;else player.vy+=.12;player.vy*=.88;player.y+=player.vy;
+if(frame%105===0){let gap=190,top=60+Math.random()*(H-gap-120);obs.push({x:W+30,top,bottom:top+gap})}
+if(frame%125===0)starsObj.push({x:W+25,y:60+Math.random()*(H-120)});
+obs.forEach(o=>o.x-=3);starsObj.forEach(s=>s.x-=3);obs=obs.filter(o=>o.x>-80);starsObj=starsObj.filter(s=>s.x>-40);
+obs.forEach(o=>{if(player.x+24>o.x-25&&player.x-24<o.x+25&&(player.y-22<o.top+30||player.y+22>o.bottom-10))end()});
+starsObj.forEach(s=>{if(Math.hypot(player.x-s.x,player.y-s.y)<42){stars++;score+=100;s.x=-100}});
+if(player.y<25||player.y>H-20)end();score++;document.getElementById('score').textContent=score;document.getElementById('stars').textContent=stars;draw();if(running)loopId=requestAnimationFrame(gameLoop)}
+function end(){if(!running)return;running=false;if(stream)stream.getTracks().forEach(t=>t.stop());overlay.style.display='grid';panel.innerHTML=`<h2>🎄 任務完成！</h2><h3>⭐ 分數：${score}</h3><h3>🎁 收集星星：${stars}</h3><p>再挑戰一次，幫聖誕老人收集更多星星！</p><button onclick="location.reload()">重新開始</button>`}
+</script>
+</body>
+</html>
